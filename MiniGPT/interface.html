@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniGPT Demo Interface</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="page-shell">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">MiniGPT from Scratch</p>
+        <h1>Type a prompt and watch the model respond.</h1>
+        <p class="subtext">
+          A polished demo interface for showing how a GPT-style model works:
+          prompt in, generated output out.
+        </p>
+
+        <div class="stats-row">
+          <div class="stat-card">
+            <span>Architecture</span>
+            <strong>Tokenizer → Attention → Decoder Blocks</strong>
+          </div>
+          <div class="stat-card">
+            <span>Decoding</span>
+            <strong>Greedy, Temperature, Top-k</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo-card">
+        <div class="card-header">
+          <div>
+            <span class="status-dot"></span>
+            Live Demo
+          </div>
+          <span class="badge">Local UI</span>
+        </div>
+
+        <label for="promptInput">Prompt</label>
+        <textarea id="promptInput" rows="5" placeholder="Type something like: To be, or not to be"></textarea>
+
+        <div class="control-grid">
+          <div>
+            <label for="modeSelect">Mode</label>
+            <select id="modeSelect">
+              <option value="creative">Creative</option>
+              <option value="formal">Formal</option>
+              <option value="poetic">Poetic</option>
+              <option value="greedy">Greedy</option>
+            </select>
+          </div>
+          <div>
+            <label for="temperatureRange">Temperature</label>
+            <input id="temperatureRange" type="range" min="0.2" max="1.5" step="0.1" value="0.9" />
+            <div class="range-labels"><span>0.2</span><span id="temperatureValue">0.9</span><span>1.5</span></div>
+          </div>
+        </div>
+
+        <button id="generateBtn">Generate Output</button>
+        <p class="hint" id="hintText">This demo calls the local MiniGPT server at <code>/generate</code>.</p>
+
+        <div class="output-panel">
+          <div class="output-header">
+            <span>Generated Output</span>
+            <button id="copyBtn" type="button">Copy</button>
+          </div>
+          <pre id="outputText">Your generated text will appear here.</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="flow-section">
+      <h2>How it works</h2>
+      <div class="flow-grid">
+        <div class="flow-step"><span>1</span><p>Type a prompt in the text box.</p></div>
+        <div class="flow-step"><span>2</span><p>The model reads the prompt tokens.</p></div>
+        <div class="flow-step"><span>3</span><p>Causal attention predicts the next token.</p></div>
+        <div class="flow-step"><span>4</span><p>The interface shows the generated response.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const promptInput = document.getElementById('promptInput');
+    const modeSelect = document.getElementById('modeSelect');
+    const temperatureRange = document.getElementById('temperatureRange');
+    const temperatureValue = document.getElementById('temperatureValue');
+    const generateBtn = document.getElementById('generateBtn');
+    const outputText = document.getElementById('outputText');
+    const copyBtn = document.getElementById('copyBtn');
+    const hintText = document.getElementById('hintText');
+
+    function modeToFlags(mode) {
+      if (mode === 'greedy') {
+        return { greedy: true, top_k: null, temperature: 1.0 };
+      }
+      if (mode === 'formal') {
+        return { greedy: false, top_k: 20, temperature: 0.7 };
+      }
+      if (mode === 'poetic') {
+        return { greedy: false, top_k: 40, temperature: 1.1 };
+      }
+      return { greedy: false, top_k: 40, temperature: 0.9 };
+    }
+
+    async function generate() {
+      const prompt = promptInput.value.trim();
+      if (!prompt) {
+        outputText.textContent = 'Type a prompt first.';
+        return;
+      }
+
+      const mode = modeSelect.value;
+      const tempValue = Number(temperatureRange.value);
+      const flags = modeToFlags(mode);
+      const payload = {
+        prompt,
+        max_new_tokens: 120,
+        temperature: mode === 'greedy' ? 1.0 : tempValue,
+        top_k: flags.top_k,
+        greedy: flags.greedy,
+      };
+
+      generateBtn.disabled = true;
+      generateBtn.textContent = 'Generating...';
+      outputText.textContent = 'Calling the MiniGPT server...';
+      hintText.textContent = 'Waiting for the real model response.';
+
+      try {
+        const response = await fetch('/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || 'Generation failed');
+        }
+
+        outputText.textContent = data.output;
+        hintText.textContent = `Generated on ${data.device} from ${data.checkpoint}`;
+      } catch (error) {
+        outputText.textContent = `Error: ${error.message}`;
+        hintText.textContent = 'Make sure demo_server.py is running and the checkpoint exists.';
+      } finally {
+        generateBtn.disabled = false;
+        generateBtn.textContent = 'Generate Output';
+      }
+    }
+
+    temperatureRange.addEventListener('input', () => {
+      temperatureValue.textContent = temperatureRange.value;
+    });
+
+    generateBtn.addEventListener('click', generate);
+
+    copyBtn.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(outputText.textContent);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => {
+        copyBtn.textContent = 'Copy';
+      }, 1200);
+    });
+
+    promptInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        generate();
+      }
+    });
+
+    promptInput.value = 'To be, or not to be';
+    generate();
+  </script>
+</body>
+</html>
